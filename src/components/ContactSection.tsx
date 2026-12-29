@@ -10,32 +10,67 @@ const PHONE_LINK = "917063684875";
 const EMAIL = "arghasutar90@gmail.com";
 
 export function ContactSection() {
-  const [status, setStatus] = useState("");
+  const [submissionState, setSubmissionState] = useState<"idle" | "saving" | "success" | "error">("idle");
+  const [message, setMessage] = useState("");
+  const [whatsappUrl, setWhatsappUrl] = useState("");
 
-  function submitForm(event: FormEvent<HTMLFormElement>) {
+  async function submitForm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const name = String(form.get("name") || "");
-    const email = String(form.get("email") || "");
-    const service = String(form.get("service") || "");
-    const message = String(form.get("message") || "");
+    const email = String(form.get("email") || "").trim();
+    const phone = String(form.get("phone") || "").trim();
 
-    const text = [
-      "Hello Argh Tech,",
-      "",
-      `Name: ${name}`,
-      `Email: ${email}`,
-      `Service: ${service}`,
-      "",
-      message,
-    ].join("\n");
+    if (!email && !phone) {
+      setSubmissionState("error");
+      setMessage("Please add an email address or phone number so I can follow up.");
+      return;
+    }
 
-    setStatus("Opening WhatsApp...");
-    window.open(
-      `https://wa.me/${PHONE_LINK}?text=${encodeURIComponent(text)}`,
-      "_blank",
-      "noopener,noreferrer",
-    );
+    setSubmissionState("saving");
+    setMessage("");
+    setWhatsappUrl("");
+    const whatsappWindow = window.open("about:blank", "_blank");
+    if (whatsappWindow) whatsappWindow.opener = null;
+
+    try {
+      const response = await fetch("/api/lead", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: form.get("name"),
+          email,
+          phone,
+          service: form.get("service"),
+          budget: form.get("budget"),
+          message: form.get("message"),
+        }),
+      });
+      const result: unknown = await response.json();
+      if (
+        !response.ok ||
+        !result ||
+        typeof result !== "object" ||
+        !("whatsappUrl" in result) ||
+        typeof result.whatsappUrl !== "string"
+      ) {
+        const errorMessage =
+          result && typeof result === "object" && "error" in result && typeof result.error === "string"
+            ? result.error
+            : "Your inquiry could not be saved. Please try again.";
+        throw new Error(errorMessage);
+      }
+
+      setWhatsappUrl(result.whatsappUrl);
+      setSubmissionState("success");
+      setMessage("Your project details are saved. WhatsApp is ready to open.");
+      if (whatsappWindow && !whatsappWindow.closed) {
+        whatsappWindow.location.href = result.whatsappUrl;
+      }
+    } catch (error) {
+      if (whatsappWindow && !whatsappWindow.closed) whatsappWindow.close();
+      setSubmissionState("error");
+      setMessage(error instanceof Error ? error.message : "Your inquiry could not be saved. Please try again.");
+    }
   }
 
   return (
@@ -76,23 +111,41 @@ export function ContactSection() {
         </Card>
 
         <Card className="p-6 sm:p-8">
+          <div className="mb-6">
+            <p className="font-mono text-xs uppercase tracking-[0.2em] text-cyan-400">Project inquiry</p>
+            <h3 className="mt-2 text-2xl font-bold text-white">Tell us about your project</h3>
+            <p className="mt-2 text-sm leading-6 text-slate-400">
+              Share a few details and choose the best way for me to reach you.
+            </p>
+          </div>
           <form onSubmit={submitForm} className="grid gap-5 sm:grid-cols-2">
             <label className="grid gap-2 text-sm font-medium text-slate-300">
               Name
               <input
                 name="name"
                 required
+                minLength={2}
+                maxLength={100}
                 placeholder="Your name"
                 className="h-12 rounded-lg border border-white/[0.08] bg-slate-950/70 px-4 text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-400/50"
               />
             </label>
             <label className="grid gap-2 text-sm font-medium text-slate-300">
-              Email
+              Email <span className="font-normal text-slate-500">(or phone)</span>
               <input
                 name="email"
                 type="email"
-                required
                 placeholder="you@example.com"
+                className="h-12 rounded-lg border border-white/[0.08] bg-slate-950/70 px-4 text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-400/50"
+              />
+            </label>
+            <label className="grid gap-2 text-sm font-medium text-slate-300">
+              Phone <span className="font-normal text-slate-500">(or email)</span>
+              <input
+                name="phone"
+                type="tel"
+                autoComplete="tel"
+                placeholder="+91 98765 43210"
                 className="h-12 rounded-lg border border-white/[0.08] bg-slate-950/70 px-4 text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-400/50"
               />
             </label>
@@ -114,18 +167,53 @@ export function ContactSection() {
               </select>
             </label>
             <label className="grid gap-2 text-sm font-medium text-slate-300 sm:col-span-2">
+              Approximate budget (INR)
+              <select
+                name="budget"
+                required
+                defaultValue=""
+                className="h-12 rounded-lg border border-white/[0.08] bg-slate-950/70 px-4 text-white outline-none transition focus:border-cyan-400/50"
+              >
+                <option value="" disabled>Select a budget range</option>
+                <option value="under-10000">Under ₹10,000</option>
+                <option value="10000-25000">₹10,000–₹25,000</option>
+                <option value="25000-50000">₹25,000–₹50,000</option>
+                <option value="50000-100000">₹50,000–₹1,00,000</option>
+                <option value="over-100000">Above ₹1,00,000</option>
+                <option value="undecided">Not sure yet</option>
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm font-medium text-slate-300 sm:col-span-2">
               Project details
               <textarea
                 name="message"
                 required
+                minLength={20}
+                maxLength={2000}
                 rows={5}
                 placeholder="Tell me about your project..."
                 className="resize-none rounded-lg border border-white/[0.08] bg-slate-950/70 px-4 py-3 text-white outline-none transition placeholder:text-slate-600 focus:border-cyan-400/50"
               />
             </label>
             <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
-              <Button type="submit" variant="primary">Send Inquiry</Button>
-              {status && <p className="text-sm text-emerald-300" role="status">{status}</p>}
+              <Button type="submit" variant="primary" disabled={submissionState === "saving"}>
+                {submissionState === "saving" ? "Saving & preparing WhatsApp..." : "Send Inquiry"}
+              </Button>
+              {message && (
+                <p className={`text-sm ${submissionState === "error" ? "text-rose-300" : "text-emerald-300"}`} role="status">
+                  {message}
+                </p>
+              )}
+              {submissionState === "success" && whatsappUrl && (
+                <a
+                  href={whatsappUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-sm font-semibold text-emerald-300 underline decoration-emerald-300/50 underline-offset-4 hover:text-emerald-200"
+                >
+                  Continue to WhatsApp
+                </a>
+              )}
             </div>
           </form>
         </Card>
